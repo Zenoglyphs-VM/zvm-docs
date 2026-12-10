@@ -9,36 +9,41 @@ route can be followed by any verify route.
 
 | | |
 |---|---|
-| EVM chain id | **7340470** |
+| EVM chain id | **7340469** for the default Compose devnet |
 | JSON-RPC | `http://localhost:47080/zvm/rpc` |
 | Verifier API | `http://localhost:47080/zvm/api` |
 | Explorer | `http://localhost:47080/explorer/` |
 | Faucet | `POST http://localhost:47080/zvm/api/faucet` with `{"address":"0x…"}`, or `http://localhost:47080/glyphswap/faucet`: 50 ZNN per drip, 10 s cooldown |
 
-These are a local [zvm-devnet](https://github.com/Zenoglyphs-VM/zvm-devnet) at
-its default address; another devnet has its own address and chain id, and a
-script written for one will not reach the other. The devnet's test accounts
-hold ZNN already, so the faucet is only for an address of your own.
+These addresses are for a local [zvm-devnet](https://github.com/Zenoglyphs-VM/zvm-devnet).
+The default Compose profile uses the `l2-69` chain ID, `7340469` (`0x7001b5`).
+The separate `l2` configuration uses `7340470` (`0x7001b6`). For a custom
+deployment, take the expected ID from its `rollup.json` and use that
+deployment's RPC and verifier URLs together. The devnet's test accounts hold
+ZNN already. Use the faucet for a separate test account.
 
 ### Check the endpoints first
 
-Each of these was run against a fresh zvm-devnet on 2026-10-20, with the
-answers shown. If yours differ, stop before spending anything.
+Check the RPC's chain ID against the expected configuration before deploying or
+verifying. The gas and tip values below were observed on a devnet on 2026-10-20
+and can change with the deployment and block.
 
 ```sh
 export ZVM_RPC=http://localhost:47080/zvm/rpc
 export ZVM_API=http://localhost:47080/zvm/api
+export ZVM_CHAIN_ID=7340469
 
 rpc() { curl -s -X POST -H 'content-type: application/json' \
   -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":[${2:-}]}" $ZVM_RPC; }
 
-rpc eth_chainId                  # "result":"0x7001b6"  = 7340470
+rpc eth_chainId                  # Expect 0x7001b5 for the default Compose devnet.
 rpc eth_gasPrice                 # "result":"0xee9f278" = 250,212,984 wei
 rpc eth_maxPriorityFeePerGas     # "result":"0xf4240"   = 1,000,000 wei
 ```
 
-The last two are why the fee section below matters: the node suggests a tip
-fifty thousand times smaller than the relayer accepts.
+If the RPC reports a different chain ID, stop and check the deployment and
+both URLs. The RPC tip in the sample is fifty thousand times smaller than the
+relayer's documented minimum.
 
 The verifier answers on the same host, and WQSR at
 `0x4200000000000000000000000000000000000101` is already verified, so it is
@@ -55,12 +60,12 @@ curl -s "$ZVM_API?module=contract&action=getabi&address=0x4200000000000000000000
 
 # A chain id that is not this one is refused:
 curl -s "$ZVM_API?module=contract&action=getabi&chainid=1&address=0x4200000000000000000000000000000000000101"
-# {"message":"NOTOK","result":"this explorer serves chain 7340470, not 1","status":"0"}
+# Expect NOTOK and the chain ID served by the explorer.
 
 # Submitting source for an address that is already verified is refused:
 curl -s -X POST $ZVM_API \
   --data-urlencode module=contract --data-urlencode action=verifysourcecode \
-  --data-urlencode chainid=7340470 \
+  --data-urlencode "chainid=$ZVM_CHAIN_ID" \
   --data-urlencode contractaddress=0x4200000000000000000000000000000000000101 \
   --data-urlencode codeformat=solidity-single-file --data-urlencode 'sourceCode=contract X{}' \
   --data-urlencode contractname=X --data-urlencode compilerversion=v0.8.30+commit.73712a01
@@ -116,6 +121,7 @@ hand for this page.
 ```sh
 export ZVM_RPC=http://localhost:47080/zvm/rpc
 export ZVM_API=http://localhost:47080/zvm/api
+export ZVM_CHAIN_ID=7340469
 ```
 
 `foundry.toml`:
@@ -135,7 +141,7 @@ forge create src/Token.sol:Token \
   --gas-price 150000000000 --priority-gas-price 100000000000 \
   --constructor-args "Name" "SYM" \
   --verify --verifier etherscan --verifier-url $ZVM_API \
-  --etherscan-api-key zvm --chain 7340470
+  --etherscan-api-key zvm --chain "$ZVM_CHAIN_ID"
 ```
 
 A script:
@@ -145,7 +151,7 @@ forge script script/Deploy.s.sol \
   --rpc-url $ZVM_RPC --private-key $KEY --broadcast --slow \
   --with-gas-price 150000000000 --priority-gas-price 100000000000 \
   --verify --verifier etherscan --verifier-url $ZVM_API \
-  --etherscan-api-key zvm --chain 7340470
+  --etherscan-api-key zvm --chain "$ZVM_CHAIN_ID"
 ```
 
 `--gas-price` is the max fee for an EIP-1559 transaction. `--slow` waits for each
@@ -164,7 +170,7 @@ solidity: {version: '0.8.30', settings: {evmVersion: 'prague', optimizer: {enabl
 networks: {
   zvm: {
     url: 'http://localhost:47080/zvm/rpc',
-    chainId: 7340470,
+    chainId: Number(process.env.ZVM_CHAIN_ID ?? 7340469),
     accounts: [process.env.KEY],
     gasPrice: 150_000_000_000,
   },
@@ -173,10 +179,10 @@ networks: {
 
 ### Remix or a wallet
 
-Add the chain to the wallet (chain id 7340470, the RPC above, ZNN as the coin),
-choose *Injected Provider* in Remix and deploy. Before confirming, open the
-wallet's advanced fee editor and set the priority fee to at least 50 gwei;
-left alone, it offers 0.001 gwei and the transaction is refused.
+Add the chain to the wallet with the verified chain ID, the RPC above and ZNN
+as the coin. Choose *Injected Provider* in Remix and deploy. Before confirming,
+open the wallet's advanced fee editor and set the priority fee to at least
+50 gwei. The default offer of 0.001 gwei in the example would be refused.
 
 ### `zvm evm-send`
 
@@ -234,7 +240,7 @@ generated from the ABI.
 
 ```sh
 forge verify-contract 0x… src/Token.sol:Token \
-  --chain 7340470 --verifier etherscan --verifier-url $ZVM_API \
+  --chain "$ZVM_CHAIN_ID" --verifier etherscan --verifier-url $ZVM_API \
   --etherscan-api-key zvm --watch
 ```
 
@@ -249,7 +255,7 @@ etherscan: {
   apiKey: {zvm: 'zvm'},
   customChains: [{
     network: 'zvm',
-    chainId: 7340470,
+    chainId: Number(process.env.ZVM_CHAIN_ID ?? 7340469),
     urls: {
       apiURL: 'http://localhost:47080/zvm/api',
       browserURL: 'http://localhost:47080/explorer',
@@ -273,7 +279,8 @@ curl -s -X POST $ZVM_API/verify -H 'content-type: application/json' -d '{
 }'
 # {"id":"…","status":"queued",…}
 
-curl -s $ZVM_API/verify/<id>
+# Set JOB_ID to the id returned by the submission.
+curl -s "$ZVM_API/verify/$JOB_ID"
 # status: queued | running | verified | failed; when verified, match: exact | partial
 ```
 
